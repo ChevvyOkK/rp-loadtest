@@ -1,0 +1,18 @@
+# Heavy on the money path: transfers between 1000 players contend for the same character rows.
+name: economy
+description: 1000 players, mostly bank operations, 30 s ramp-up and 60 s steady state
+players: 1000
+rampUpSec: 30
+durationSec: 60
+thinkTimeMs: [200, 800]
+bcryptRounds: 10
+thresholds:
+  maxErrorRate: 0.01
+actions:
+  - { action: transfer, weight: 40, amount: [1, 200] }
+  - { action: deposit, weight: 12, amount: [1, 200] }
+  - { action: withdraw, weight: 12, amount: [1, 200] }
+  - { action: shop_buy, weight: 12, item: water }
+  - { action: history, weight: 14 }
+  - { action: inventory_give, weight: 6 }
+  - { action: report, weight: 4 }

@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+
+  load:
+    runs-on: ubuntu-latest
+    needs: check
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_DATABASE: ragemp_loadtest
+          MARIADB_USER: ragemp
+          MARIADB_PASSWORD: ragemp
+          MARIADB_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+      rabbitmq:
+        image: rabbitmq:4-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: ragemp
+          RABBITMQ_DEFAULT_PASS: ragemp
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_NAME: ragemp_loadtest
+      DB_USER: ragemp
+      DB_PASSWORD: ragemp
+      REDIS_URL: redis://127.0.0.1:6379/14
+      AMQP_URL: amqp://ragemp:ragemp@127.0.0.1:5672
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      # Real MariaDB, Redis and RabbitMQ: row locks and publisher confirms can't be faked in memory.
+      - run: npm run test:integration
+
+      # The smoke run exits non-zero when an invariant breaks or the error rate passes the threshold.
+      - name: Smoke load, 50 players
+        run: npm start -- run scenarios/smoke.yaml --out out/smoke | tee out/smoke.txt
+        shell: bash
+        env:
+          FORCE_COLOR: 0
+      - name: Publish summary
+        if: always()
+        run: |
+          {
+            echo '### Smoke load (50 players)'
+            echo '```'
+            cat out/smoke.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: loadtest-reports
+          path: out/

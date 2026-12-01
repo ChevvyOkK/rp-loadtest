@@ -1,0 +1,21 @@
+# Short run for CI: every action type, enough players to make transfers collide on the same rows.
+name: smoke
+description: 50 players, all actions, 5 s ramp-up and 20 s steady state
+players: 50
+rampUpSec: 5
+durationSec: 20
+thinkTimeMs: [100, 400]
+bcryptRounds: 10
+thresholds:
+  maxErrorRate: 0.01
+actions:
+  - { action: transfer, weight: 25, amount: [1, 200] }
+  - { action: deposit, weight: 10, amount: [1, 200] }
+  - { action: withdraw, weight: 10, amount: [1, 200] }
+  - { action: shop_buy, weight: 15, item: water }
+  - { action: shop_buy, weight: 5, item: burger }
+  - { action: inventory_move, weight: 10 }
+  - { action: inventory_give, weight: 8 }
+  - { action: history, weight: 10 }
+  - { action: report, weight: 5 }
+  - { action: relogin, weight: 2 }
