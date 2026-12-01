@@ -2,3 +2,4 @@ vendor/
 node_modules/
 out/
 package-lock.json
+docs/sample-report-smoke.html

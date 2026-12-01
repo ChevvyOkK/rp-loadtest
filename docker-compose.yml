@@ -1,0 +1,40 @@
+# Local stand with the same images and credentials as the CI service containers.
+# Defaults match .env.example. Not tracked by CI itself: CI uses service containers, not this file.
+services:
+  mariadb:
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: ragemp_loadtest
+      MARIADB_USER: ragemp
+      MARIADB_PASSWORD: ragemp
+      MARIADB_ROOT_PASSWORD: root
+    ports:
+      - '127.0.0.1:3306:3306'
+    healthcheck:
+      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    ports:
+      - '127.0.0.1:6379:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ragemp
+      RABBITMQ_DEFAULT_PASS: ragemp
+    ports:
+      - '127.0.0.1:5672:5672'
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 20
