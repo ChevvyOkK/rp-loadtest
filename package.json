@@ -1,0 +1,43 @@
+{
+  "name": "rp-loadtest",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Load harness for the backend layers of a GTA RP server: virtual players, YAML scenarios, HdrHistogram metrics, money invariant check",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "tsx src/cli.ts",
+    "sync-vendor": "node scripts/sync-vendor.mjs",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "amqplib": "0.10.9",
+    "bcryptjs": "^3.0.3",
+    "hdr-histogram-js": "^3.0.1",
+    "ioredis": "^5.11.1",
+    "kysely": "0.27.6",
+    "mysql2": "^3.26.0",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/amqplib": "^0.10.7",
+    "@types/node": "^22.20.7",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.9",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.1",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^4.1.12"
+  }
+}
