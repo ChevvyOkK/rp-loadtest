@@ -40,6 +40,20 @@ describe('Recorder', () => {
     expect(snap.gameplay.max).toBeCloseTo(4, 0);
   });
 
+  it('separates the steady state from the ramp-up', () => {
+    // Ramp-up is the first 2 seconds.
+    const recorder = new Recorder(0, 2000);
+    recorder.record('history', 400, 'ok', 1000);
+    for (let i = 0; i < 10; i++) recorder.record('history', 2, 'ok', 3000);
+    const snap = recorder.snapshot(4);
+
+    expect(snap.gameplay.count).toBe(11);
+    expect(snap.steady.count).toBe(10);
+    expect(snap.steady.max).toBeCloseTo(2, 0);
+    // 10 operations over the 2 s after the ramp-up.
+    expect(snap.steady.throughput).toBeCloseTo(5, 5);
+  });
+
   it('buckets by second and keeps gauges', () => {
     const recorder = new Recorder(10_000);
     recorder.record('history', 3, 'ok', 10_100);

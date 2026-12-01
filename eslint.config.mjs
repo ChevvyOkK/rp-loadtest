@@ -9,6 +9,6 @@ export default defineConfig(
   { ignores: ['node_modules/', 'vendor/', 'out/'] },
   js.configs.recommended,
   tseslint.configs.recommended,
-  { files: ['scripts/**/*.mjs'], languageOptions: { globals: globals.node } },
+  { files: ['scripts/**/*.mjs', 'src/workers/*.mjs'], languageOptions: { globals: globals.node } },
   prettier,
 );

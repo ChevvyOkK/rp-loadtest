@@ -1,3 +1,4 @@
+import type { HasherKind } from './hasher';
 import { collectFacts, evaluateInvariants } from './invariants';
 import { Recorder } from './metrics';
 import { detectHardware, evaluateThresholds, isPassed, type RunResult } from './report/results';
@@ -11,6 +12,8 @@ export interface Overrides {
   players?: number;
   rampUpSec?: number;
   durationSec?: number;
+  bcryptRounds?: number;
+  hasher?: HasherKind;
 }
 
 /** Wipes the stand, seeds the players, drives the scenario and checks the invariants. */
@@ -26,8 +29,10 @@ export async function executeRun(
     players: overrides.players ?? base.players,
     rampUpSec: overrides.rampUpSec ?? base.rampUpSec,
     durationSec: overrides.durationSec ?? base.durationSec,
+    bcryptRounds: overrides.bcryptRounds ?? base.bcryptRounds,
   };
   // Every player needs someone to send money and items to.
+  const hasher = overrides.hasher ?? 'inline';
   if (scenario.players < 2) throw new Error('At least 2 players are needed');
 
   const connected = await connectStand(stand);
@@ -38,11 +43,11 @@ export async function executeRun(
 
     log(`Seeding ${scenario.players} players`);
     const seeded = await seedPlayers(connected.db, scenario.players, scenario.bcryptRounds);
-    const world = await createWorld(connected, seeded, scenario.bcryptRounds);
+    const world = await createWorld(connected, seeded, scenario.bcryptRounds, hasher);
 
     log('Running');
     const startedAt = new Date().toISOString();
-    const recorder = new Recorder(Date.now());
+    const recorder = new Recorder(Date.now(), Date.now() + scenario.rampUpSec * 1000);
     const snapshot = await runScenario({
       scenario,
       players: world.players,
@@ -65,6 +70,8 @@ export async function executeRun(
         durationSec: scenario.durationSec,
         seed,
         dbPoolSize: stand.dbPoolSize,
+        bcryptRounds: scenario.bcryptRounds,
+        hasher,
       },
       startedAt,
       hardware: detectHardware(),

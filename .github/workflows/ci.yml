@@ -22,8 +22,20 @@ jobs:
       - run: npm test
 
   load:
+    name: load (${{ matrix.name }})
     runs-on: ubuntu-latest
     needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The required gate: the game's own settings, 50 players.
+          - { name: smoke, scenario: smoke, args: '' }
+          # Experiments around the bottleneck found in the smoke run (see README).
+          - { name: smoke-bcrypt4, scenario: smoke, args: '--bcrypt-rounds 4' }
+          - { name: smoke-worker-hasher, scenario: smoke, args: '--hasher worker' }
+          - { name: economy-pool10, scenario: economy, args: '--hasher worker --db-pool 10' }
+          - { name: economy-pool40, scenario: economy, args: '--hasher worker --db-pool 40' }
     services:
       mariadb:
         image: mariadb:11.4
@@ -77,26 +89,27 @@ jobs:
       - run: npm ci
       # Real MariaDB, Redis and RabbitMQ: row locks and publisher confirms can't be faked in memory.
       - run: npm run test:integration
+        if: matrix.name == 'smoke'
 
-      # The smoke run exits non-zero when an invariant breaks or the error rate passes the threshold.
-      - name: Smoke load, 50 players
-        run: |
-          mkdir -p out
-          npm start -- run scenarios/smoke.yaml --out out/smoke | tee out/smoke.txt
+      # Exits non-zero when an invariant breaks or the error rate passes the threshold.
+      - name: Load run
         shell: bash
         env:
           FORCE_COLOR: 0
+        run: |
+          mkdir -p out
+          npm start -- run scenarios/${{ matrix.scenario }}.yaml ${{ matrix.args }} --out out/${{ matrix.name }} | tee out/${{ matrix.name }}.txt
       - name: Publish summary
         if: always()
         run: |
           {
-            echo '### Smoke load (50 players)'
+            echo '### ${{ matrix.name }}: ${{ matrix.scenario }} ${{ matrix.args }}'
             echo '```'
-            cat out/smoke.txt
+            cat out/${{ matrix.name }}.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v5
         if: always()
         with:
-          name: loadtest-reports
+          name: loadtest-${{ matrix.name }}
           path: out/

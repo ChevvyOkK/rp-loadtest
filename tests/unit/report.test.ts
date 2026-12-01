@@ -20,7 +20,15 @@ function sampleResult(passed = true): RunResult {
   ];
   return {
     scenario,
-    options: { players: 4, rampUpSec: 1, durationSec: 5, seed: 1, dbPoolSize: 10 },
+    options: {
+      players: 4,
+      rampUpSec: 1,
+      durationSec: 5,
+      seed: 1,
+      dbPoolSize: 10,
+      bcryptRounds: 10,
+      hasher: 'inline' as const,
+    },
     startedAt: '2026-01-01T00:00:00.000Z',
     hardware: { cpuModel: 'Test CPU', cpuCores: 4, memoryGb: 16, platform: 'linux', node: 'v20', runner: '' },
     snapshot,

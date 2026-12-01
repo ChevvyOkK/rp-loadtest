@@ -13,6 +13,8 @@ Options:
   --players <n>     override the number of virtual players
   --ramp-up <sec>   override the ramp-up time
   --duration <sec>  override the steady-state time
+  --bcrypt-rounds <n>  override the bcrypt cost (the game uses 10)
+  --hasher <kind>   inline (the game's own, main thread) or worker (worker threads), default inline
   --db-pool <n>     MariaDB connection pool size (default ${GAME_DB_POOL_SIZE}, what the game server uses)
   --seed <n>        seed of the random action choice (default 1)
   --out <dir>       where report.html and results.json go (default out)
@@ -35,6 +37,8 @@ async function main(): Promise<number> {
       'ramp-up': { type: 'string' },
       duration: { type: 'string' },
       'db-pool': { type: 'string' },
+      'bcrypt-rounds': { type: 'string' },
+      hasher: { type: 'string', default: 'inline' },
       seed: { type: 'string' },
       out: { type: 'string', default: 'out' },
       help: { type: 'boolean', short: 'h' },
@@ -46,6 +50,9 @@ async function main(): Promise<number> {
     return values.help ? 0 : 2;
   }
 
+  if (values.hasher !== 'inline' && values.hasher !== 'worker') {
+    throw new Error('--hasher must be inline or worker');
+  }
   if (existsSync('.env')) process.loadEnvFile('.env');
   const stand = standConfigFromEnv(
     process.env,
@@ -60,6 +67,8 @@ async function main(): Promise<number> {
       players: numberOption(values.players, 'players'),
       rampUpSec: numberOption(values['ramp-up'], 'ramp-up'),
       durationSec: numberOption(values.duration, 'duration'),
+      bcryptRounds: numberOption(values['bcrypt-rounds'], 'bcrypt-rounds'),
+      hasher: values.hasher,
     },
     numberOption(values.seed, 'seed') ?? 1,
     (line) => console.error(line),

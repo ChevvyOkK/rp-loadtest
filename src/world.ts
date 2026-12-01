@@ -2,7 +2,6 @@ import type { MoneyReason } from '../vendor/ragemp/src/shared/bank';
 import { INVENTORY_SLOTS, ITEM_KEYS, type ItemKey } from '../vendor/ragemp/src/shared/items';
 import type { Db } from '../vendor/ragemp/src/server/core/db';
 import { RedisLoginAttempts } from '../vendor/ragemp/src/server/modules/auth/auth.attempts';
-import { createBcryptHasher } from '../vendor/ragemp/src/server/modules/auth/auth.password';
 import { AccountRepository } from '../vendor/ragemp/src/server/modules/auth/auth.repository';
 import { AuthService } from '../vendor/ragemp/src/server/modules/auth/auth.service';
 import { BankRepository } from '../vendor/ragemp/src/server/modules/bank/bank.repository';
@@ -17,6 +16,7 @@ import { CharacterService } from '../vendor/ragemp/src/server/modules/character/
 import { applyMoneyChanges } from '../vendor/ragemp/src/server/modules/character/money';
 import { InventoryRepository } from '../vendor/ragemp/src/server/modules/inventory/inventory.repository';
 import { InventoryService, planAdd } from '../vendor/ragemp/src/server/modules/inventory/inventory.service';
+import { createHasher, type HasherKind } from './hasher';
 import { intInRange } from './random';
 import type { ActionHandler, ActionOutcome } from './runner';
 import { PLAYER_PASSWORD, type SeededPlayer } from './seed';
@@ -63,15 +63,13 @@ export async function createWorld(
   stand: Stand,
   seeded: SeededPlayer[],
   bcryptRounds: number,
+  hasherKind: HasherKind,
 ): Promise<World> {
   const { db } = stand;
   // One instance of each service for all players, like the single game server process.
   const characters = new CharacterService(new CharacterRepository(db));
-  const auth = new AuthService(
-    new AccountRepository(db),
-    new RedisLoginAttempts(stand.redis),
-    createBcryptHasher(bcryptRounds),
-  );
+  const hasher = createHasher(hasherKind, bcryptRounds);
+  const auth = new AuthService(new AccountRepository(db), new RedisLoginAttempts(stand.redis), hasher);
   const bank = new BankService(new BankRepository(db), characters);
   const inventoryStore = new InventoryRepository(db);
   const inventory = new InventoryService(inventoryStore);
@@ -176,7 +174,10 @@ export async function createWorld(
     login,
     logout: (player) => auth.logout(player.playerId),
     actions,
-    close: () => drain.close(),
+    close: async () => {
+      await drain.close();
+      await hasher.close();
+    },
   };
 }
 

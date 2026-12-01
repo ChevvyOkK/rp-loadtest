@@ -90,7 +90,7 @@ export function renderHtml(result: RunResult): string {
   const verdict = result.passed ? 'PASSED' : 'FAILED';
   const opsTable = [
     row(OP_HEADER, 'th'),
-    ...[...snapshot.ops, snapshot.gameplay, snapshot.total].map((s) => row(opRow(s))),
+    ...[...snapshot.ops, snapshot.gameplay, snapshot.steady, snapshot.total].map((s) => row(opRow(s))),
   ].join('');
   const invariants = result.invariants
     .map(
@@ -127,11 +127,11 @@ figure{margin:12px 0;padding:12px;background:var(--card);border:1px solid var(--
 svg{width:100%;height:auto}.grid{stroke:var(--line)}.tick{fill:var(--muted);font-size:11px}.legend{display:flex;gap:14px;font-size:.82rem;color:var(--muted)}.key i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
 </style></head><body><main>
 <h1>${escapeHtml(scenario.name)} <span class="verdict">${verdict}</span></h1>
-<p class="meta">${options.players} players, ramp-up ${options.rampUpSec}s, steady ${options.durationSec}s, DB pool ${options.dbPoolSize}, seed ${options.seed}.
+<p class="meta">${options.players} players, ramp-up ${options.rampUpSec}s, steady ${options.durationSec}s, DB pool ${options.dbPoolSize}, bcrypt ${options.bcryptRounds} (${options.hasher}), seed ${options.seed}.
 Elapsed ${snapshot.elapsedSec.toFixed(1)}s, started ${escapeHtml(result.startedAt)}.<br>
 ${hardware.cpuCores} x ${escapeHtml(hardware.cpuModel)}, ${hardware.memoryGb} GB RAM, ${escapeHtml(hardware.platform)}, Node ${escapeHtml(hardware.node)}${hardware.runner ? `, runner: ${escapeHtml(hardware.runner)}` : ''}.</p>
 <h2>Operations</h2><table>${opsTable}</table>
-<p class="meta">Latency covers completed operations (ok and rejected). Errors are counted but excluded. Gameplay = everything except login.</p>
+<p class="meta">Latency covers completed operations (ok and rejected). Errors are counted but excluded. Gameplay = everything except login; steady = gameplay after the ramp-up.</p>
 ${problems ? `<h2>Errors</h2><ul>${problems}</ul>` : ''}
 <h2>Money and inventory invariants</h2><table><tr><th>result</th><th>check</th><th class="num">expected</th><th class="num">actual</th><th>meaning</th></tr>${invariants}</table>
 ${thresholds ? `<h2>Thresholds</h2><table><tr><th>result</th><th>metric</th><th class="num">actual</th><th class="num">limit</th></tr>${thresholds}</table>` : ''}

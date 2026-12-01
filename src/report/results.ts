@@ -1,4 +1,5 @@
 import os from 'node:os';
+import type { HasherKind } from '../hasher';
 import type { Check } from '../invariants';
 import type { Snapshot } from '../metrics';
 import type { Scenario, Thresholds } from '../scenario';
@@ -26,6 +27,8 @@ export interface RunOptions {
   durationSec: number;
   seed: number;
   dbPoolSize: number;
+  bcryptRounds: number;
+  hasher: HasherKind;
 }
 
 export interface RunResult {

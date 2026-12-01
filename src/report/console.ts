@@ -47,19 +47,27 @@ export function renderConsole(result: RunResult): string {
 
   lines.push(
     `Scenario ${result.scenario.name}: ${options.players} players, ramp-up ${options.rampUpSec}s, ` +
-      `steady ${options.durationSec}s, DB pool ${options.dbPoolSize}, seed ${options.seed}`,
+      `steady ${options.durationSec}s, DB pool ${options.dbPoolSize}, bcrypt ${options.bcryptRounds} (${options.hasher}), seed ${options.seed}`,
   );
   lines.push(
     `Host: ${hardware.cpuCores} x ${hardware.cpuModel}, ${hardware.memoryGb} GB RAM, Node ${hardware.node}`,
   );
   lines.push(`Elapsed ${snapshot.elapsedSec.toFixed(1)}s\n`);
 
-  lines.push(table([OP_HEADER, ...snapshot.ops.map(opRow), opRow(snapshot.gameplay), opRow(snapshot.total)]));
+  lines.push(
+    table([
+      OP_HEADER,
+      ...snapshot.ops.map(opRow),
+      opRow(snapshot.gameplay),
+      opRow(snapshot.steady),
+      opRow(snapshot.total),
+    ]),
+  );
   lines.push(
     '\n"rejected" = business refusal (insufficient funds, full inventory): a normal answer, counted in latency.',
   );
   lines.push('"errors" = exceptions (deadlock, timeout, broker down): counted, excluded from latency.');
-  lines.push('"gameplay" = every operation except login.');
+  lines.push('"gameplay" = every operation except login; "steady" = gameplay after the ramp-up.');
 
   if (snapshot.errorMessages.length > 0) {
     lines.push('\nErrors:');

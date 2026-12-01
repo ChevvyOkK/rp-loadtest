@@ -33,6 +33,8 @@ export interface Snapshot {
   total: OpStats;
   /** Everything except login: login is bcrypt-bound, so it would hide the latency of the gameplay itself. */
   gameplay: OpStats;
+  /** Gameplay operations completed after the ramp-up: all players are in, nobody is logging in en masse. */
+  steady: OpStats;
   ops: OpStats[];
   timeline: Bucket[];
   errorMessages: Array<{ op: string; message: string; count: number }>;
@@ -72,11 +74,16 @@ export class Recorder {
   private allState = { ok: 0, rejected: 0, errors: 0 };
   private readonly gameplayHistogram = newHistogram();
   private gameplayState = { ok: 0, rejected: 0, errors: 0 };
+  private readonly steadyHistogram = newHistogram();
+  private steadyState = { ok: 0, rejected: 0, errors: 0 };
   private readonly buckets = new Map<number, BucketState>();
   private readonly errorMessages = new Map<string, number>();
   private readonly rejections = new Map<string, number>();
 
-  constructor(private readonly startedAtMs: number) {}
+  constructor(
+    private readonly startedAtMs: number,
+    private readonly steadyFromMs: number = startedAtMs,
+  ) {}
 
   /**
    * Only completed operations (ok and rejected) enter the latency histograms. A rejection is a normal
@@ -88,11 +95,13 @@ export class Recorder {
     const bucket = this.bucket(nowMs);
 
     const gameplay = op === 'login' ? undefined : this.gameplayState;
+    const steady = gameplay && nowMs >= this.steadyFromMs ? this.steadyState : undefined;
     bucket.completed++;
     if (outcome === 'error') {
       state.errors++;
       this.allState.errors++;
       if (gameplay) gameplay.errors++;
+      if (steady) steady.errors++;
       bucket.errors++;
       this.count(this.errorMessages, `${op}\u0000${detail ?? 'unknown'}`);
       return;
@@ -101,10 +110,12 @@ export class Recorder {
       state.ok++;
       this.allState.ok++;
       if (gameplay) gameplay.ok++;
+      if (steady) steady.ok++;
     } else {
       state.rejected++;
       this.allState.rejected++;
       if (gameplay) gameplay.rejected++;
+      if (steady) steady.rejected++;
       this.count(this.rejections, `${op}\u0000${detail ?? 'unknown'}`);
     }
 
@@ -112,6 +123,7 @@ export class Recorder {
     state.histogram.recordValue(micros);
     this.all.recordValue(micros);
     if (gameplay) this.gameplayHistogram.recordValue(micros);
+    if (steady) this.steadyHistogram.recordValue(micros);
     bucket.histogram.recordValue(micros);
   }
 
@@ -140,6 +152,12 @@ export class Recorder {
       elapsedSec,
       total: statsOf('total', this.allState, this.all, elapsedSec),
       gameplay: statsOf('gameplay', this.gameplayState, this.gameplayHistogram, elapsedSec),
+      steady: statsOf(
+        'steady',
+        this.steadyState,
+        this.steadyHistogram,
+        Math.max(0.001, elapsedSec - (this.steadyFromMs - this.startedAtMs) / 1000),
+      ),
       ops,
       timeline,
       errorMessages: splitCounts(this.errorMessages).map(([op, message, count]) => ({ op, message, count })),
