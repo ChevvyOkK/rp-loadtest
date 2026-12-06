@@ -1,179 +1,181 @@
+English · [Русский](README.ru.md)
+
 # rp-loadtest
 
-Нагрузочный стенд для бэкенда GTA RP-сервера. CLI на TypeScript запускает N виртуальных игроков по YAML-сценарию против **настоящего** кода сервера ([ragemp-rp-server](https://github.com/ChevvyOkK/ragemp-rp-server): сервисы и репозитории без глобала `mp`) на MariaDB, Redis и RabbitMQ. Замеряет p50/p95/p99, ошибки и пропускную способность, пишет отчёт в консоль и в HTML, а после прогона проверяет **инвариант денег** по базе.
+A load-test harness for the backend of a GTA RP server. A TypeScript CLI starts N virtual players from a YAML scenario against the **real** server code ([ragemp-rp-server](https://github.com/ChevvyOkK/ragemp-rp-server): services and repositories without the `mp` global) on MariaDB, Redis and RabbitMQ. It measures p50/p95/p99, errors and throughput, writes a report to the console and to HTML, and after the run checks the **money invariant** in the database.
 
-Проект нужен, чтобы показать не «я написал сервер», а «я его измерил, нашёл узкое место и проверил исправление цифрами».
+The point of the project is to show not "I wrote a server" but "I measured it, found the bottleneck and checked the fix with numbers".
 
-## Что нашёл прогон (коротко)
+## What the run found (short)
 
-На 50 игроках с настройками самого сервера **p95 игровых операций 190 мс при медианой 3 мс**. Причина не в базе: bcrypt (чистый JS, `bcryptjs`) считается в главном потоке и блокирует event loop, на котором обслуживаются все остальные игроки. Если вынести bcrypt в worker-потоки, p95 падает до 4.8 мс при той же нагрузке и тех же операциях. Подробности и таблица ниже.
+With 50 players and the server's own settings, **the p95 of gameplay operations is 190 ms with a median of 3 ms**. The cause is not the database: bcrypt (pure JS, `bcryptjs`) is computed on the main thread and blocks the event loop that serves all the other players. If bcrypt is moved to worker threads, p95 drops to 4.8 ms with the same load and the same operations. Details and the table are below.
 
-## Как это устроено
+## How it is built
 
 ```
- scenarios/*.yaml ──> runner (N игроков, ramp-up, think time, seed)
+ scenarios/*.yaml ──> runner (N players, ramp-up, think time, seed)
                           │
                           ▼
-   world.ts: AuthService, CharacterService, BankService, InventoryService  ← vendor/ragemp (копия кода сервера)
+   world.ts: AuthService, CharacterService, BankService, InventoryService  ← vendor/ragemp (copy of the server code)
                           │                    │             │
                        MariaDB              Redis        RabbitMQ
                           │
                           ▼
-   metrics (HdrHistogram) ─> консоль + report.html + results.json
-   invariants (SQL по итоговой базе) ─> код возврата 0 / 1
+   metrics (HdrHistogram) ─> console + report.html + results.json
+   invariants (SQL on the final database) ─> exit code 0 / 1
 ```
 
-- **Что вызывается.** Те же классы, что в игре: `AuthService` + `RedisLoginAttempts` + bcrypt, `CharacterService`, `BankService`, `InventoryService`, `applyMoneyChanges` с блокировками строк, публикация в RabbitMQ через конфирмы (`bridge.messages`). Один экземпляр каждого сервиса на всех игроков, как в единственном процессе игрового сервера.
-- **Чего нет.** Слоя событий (`*.events.ts`): он завязан на `mp`. Поэтому не проверяются rate limit на удалённые события, проверки расстояния и сам сетевой код RAGE MP. Нагрузка идёт сразу в сервисы, то есть это нагрузка на бэкенд, а не на игровой сервер целиком.
-- **Репозиторий сервера приватный**, CI его не склонирует. Поэтому нужные файлы лежат копией в [`vendor/ragemp`](vendor/ragemp) (25 файлов + миграции, коммит источника в `vendor/ragemp/SOURCE.txt`). Обновить копию из соседнего репозитория: `npm run sync-vendor -- ../../RageMP` (путь по умолчанию как раз такой). Копия не правится руками, не линтится и не форматируется.
-- **Магазина в игре пока нет.** Сценарий `shop_buy` собран из тех же примитивов (списание через `applyMoneyChanges`, предмет через `InventoryRepository`) с локальными причинами `shop_purchase`/`shop_refund`; цены лежат в `src/world.ts`.
+- **What is called.** The same classes as in the game: `AuthService` + `RedisLoginAttempts` + bcrypt, `CharacterService`, `BankService`, `InventoryService`, `applyMoneyChanges` with row locks, publishing to RabbitMQ with confirms (`bridge.messages`). One instance of each service for all players, as in the single process of the game server.
+- **What is missing.** The event layer (`*.events.ts`): it is tied to `mp`. So the rate limit on remote events, distance checks and the RAGE MP network code itself are not tested. The load goes straight into the services, so this is a load on the backend, not on the whole game server.
+- **The server repository is private**, and CI cannot clone it. So the needed files are kept as a copy in [`vendor/ragemp`](vendor/ragemp) (25 files + migrations, the source commit is in `vendor/ragemp/SOURCE.txt`). To update the copy from the neighboring repository: `npm run sync-vendor -- ../../RageMP` (the default path is exactly that). The copy is not edited by hand, not linted and not formatted.
+- **There is no shop in the game yet.** The `shop_buy` scenario is built from the same primitives (a charge through `applyMoneyChanges`, an item through `InventoryRepository`) with local reasons `shop_purchase`/`shop_refund`; prices are in `src/world.ts`.
 
-## Запуск
+## Running
 
-Нужен Node 20+ и стенд. Docker локально не обязателен: подойдут свои MariaDB 11, Redis 7, RabbitMQ 4. `docker compose up -d` поднимает все три с теми же образами и паролями, что в CI (на машине автора Docker нет, поэтому compose-файл локально не запускался; в CI используются те же образы как service containers).
+You need Node 20+ and a test stand. Docker is not required locally: your own MariaDB 11, Redis 7 and RabbitMQ 4 will do. `docker compose up -d` starts all three with the same images and passwords as in CI (the author's machine has no Docker, so the compose file was not run locally; CI uses the same images as service containers).
 
 ```bash
-cp .env.example .env     # база должна называться *_loadtest или *_test
+cp .env.example .env     # the database must be named *_loadtest or *_test
 npm ci
 npm start -- run scenarios/smoke.yaml
 npm start -- run scenarios/economy.yaml --players 500 --duration 30 --db-pool 40
 ```
 
-Перед прогоном все таблицы игры очищаются, поэтому имя базы обязано оканчиваться на `_loadtest` или `_test`, иначе программа откажется стартовать. Ключи:
+Before a run, all game tables are cleared, so the database name must end in `_loadtest` or `_test`, otherwise the program refuses to start. Options:
 
-| ключ                                   | что делает                                                           |
-| -------------------------------------- | -------------------------------------------------------------------- |
-| `--players`, `--ramp-up`, `--duration` | переопределяют значения из сценария                                  |
-| `--db-pool`                            | размер пула MariaDB (в игре зашито 10)                               |
-| `--bcrypt-rounds`                      | стоимость bcrypt (в игре 10)                                         |
-| `--hasher worker`                      | bcrypt в двух worker-потоках вместо главного потока                  |
-| `--seed`                               | seed выбора действий: тот же seed повторяет ту же последовательность |
-| `--out`                                | куда писать `report.html` и `results.json`                           |
+| option                                 | what it does                                                    |
+| -------------------------------------- | --------------------------------------------------------------- |
+| `--players`, `--ramp-up`, `--duration` | override the values from the scenario                           |
+| `--db-pool`                            | MariaDB pool size (hard-coded to 10 in the game)                |
+| `--bcrypt-rounds`                      | bcrypt cost (10 in the game)                                    |
+| `--hasher worker`                      | bcrypt in two worker threads instead of the main thread         |
+| `--seed`                               | seed for action choice: the same seed repeats the same sequence |
+| `--out`                                | where to write `report.html` and `results.json`                 |
 
-Код возврата: `0` прогон чист, `1` нарушен инвариант или превышен порог из сценария, `2` ошибка запуска.
+Exit code: `0` the run is clean, `1` an invariant is violated or a threshold from the scenario is exceeded, `2` startup error.
 
-## Сценарии
+## Scenarios
 
 ```yaml
 name: smoke
 players: 50
-rampUpSec: 5 # игроки входят равномерно за это время
-durationSec: 20 # после ramp-up все играют ещё столько
+rampUpSec: 5 # players join evenly over this time
+durationSec: 20 # after ramp-up everyone plays this long
 thinkTimeMs: [100, 400]
 bcryptRounds: 10
-thresholds: # необязательно; нарушение даёт код 1
+thresholds: # optional; a violation gives exit code 1
   maxErrorRate: 0.01
-  maxP95Ms: 500 # по игровым операциям без login
-actions: # после входа игрок выбирает действие по весу
+  maxP95Ms: 500 # for gameplay operations, without login
+actions: # after login a player picks an action by weight
   - { action: transfer, weight: 25, amount: [1, 200] }
   - { action: shop_buy, weight: 15, item: water }
 ```
 
-Действия: `transfer`, `deposit`, `withdraw`, `shop_buy`, `inventory_move`, `inventory_give`, `history`, `report` (публикация в RabbitMQ), `relogin` (сохранить персонажа, выйти, войти заново). Вход (`login`) выполняется один раз при старте игрока и измеряется отдельно. Валидация сценария выдаёт понятные ошибки с путём к полю.
+Actions: `transfer`, `deposit`, `withdraw`, `shop_buy`, `inventory_move`, `inventory_give`, `history`, `report` (publish to RabbitMQ), `relogin` (save the character, log out, log in again). Login (`login`) runs once when a player starts and is measured separately. Scenario validation gives clear errors with the path to the field.
 
-## Методика измерения
+## Measurement method
 
-- **Замкнутая модель.** Игрок ждёт ответа, думает и шлёт следующий запрос. При перегрузке поток запросов сам снижается, а не копится, поэтому перцентили здесь **занижены** по сравнению с моделью с фиксированной интенсивностью (проблема coordinated omission). Для оценки «сколько выдержит сервер» это допустимо, для SLA нет.
-- **Гистограмма.** HdrHistogram, микросекунды, 3 значащие цифры. Хранится на операцию, на весь прогон и на каждую секунду (график).
-- **`rejected` и `errors`.** Отказ по бизнес-правилу (недостаточно денег, пустой слот) это нормальный ответ: он входит в латентность. Исключение (дедлок, таймаут, брокер недоступен) считается ошибкой и в латентность не входит: быстрый отказ утянул бы перцентили вниз.
-- **Строки `gameplay` и `steady`.** `gameplay` это все операции кроме `login`, `steady` это они же после окончания ramp-up.
-- **Event-loop lag самого стенда.** Если он растёт, узким местом становится сам процесс с нагрузкой. Пишется в отчёт и на график.
-- **Один процесс.** Генератор нагрузки, сервисы игры и их драйверы работают в одном процессе Node, как и в настоящем сервере. На 4 vCPU runner'а с ними же соседствуют MariaDB, Redis и RabbitMQ, так что абсолютные числа зависят от железа.
+- **Closed model.** A player waits for the answer, thinks, and sends the next request. Under overload the request flow lowers itself instead of piling up, so the percentiles here are **understated** compared with a fixed-rate model (the coordinated omission problem). This is acceptable for estimating "how much the server can take", but not for an SLA.
+- **Histogram.** HdrHistogram, microseconds, 3 significant digits. Kept per operation, for the whole run and for each second (the chart).
+- **`rejected` and `errors`.** A refusal by a business rule (not enough money, an empty slot) is a normal answer: it counts toward latency. An exception (deadlock, timeout, broker unavailable) counts as an error and does not count toward latency: a fast failure would drag the percentiles down.
+- **The `gameplay` and `steady` rows.** `gameplay` is all operations except `login`; `steady` is the same operations after ramp-up ends.
+- **Event-loop lag of the harness itself.** If it grows, the load-generating process itself becomes the bottleneck. It is written to the report and to the chart.
+- **One process.** The load generator, the game services and their drivers run in one Node process, as on the real server. On the runner's 4 vCPUs they share the machine with MariaDB, Redis and RabbitMQ, so absolute numbers depend on the hardware.
 
-## Инвариант денег и предметов
+## Money and item invariant
 
-После прогона, когда все операции завершены, по базе проверяется:
+After a run, when all operations have finished, the database is checked for:
 
-1. Сумма `cash + bank` по всем персонажам равна сумме проводок `starting` минус то, что игроки сами насчитали потраченным в магазине (две независимые записи об одном и том же).
-2. У каждого персонажа баланс равен сумме его строк в журнале `money_transactions`.
-3. Последняя строка журнала по каждому балансу показывает ровно текущий баланс.
+1. The sum of `cash + bank` over all characters equals the sum of the `starting` entries minus what the players themselves counted as spent in the shop (two independent records of the same thing).
+2. For each character, the balance equals the sum of its rows in the `money_transactions` journal.
+3. The last journal row for each balance shows exactly the current balance.
 4. `transfer_in + transfer_out = 0`, `bank_deposit + bank_withdraw = 0`.
-5. Строки `shop_*` в журнале равны тому, что насчитали игроки.
-6. Предметов каждого вида столько, сколько в стартовых наборах плюс купленное; ни один стек не вышел за `maxStack`.
+5. The `shop_*` journal rows equal what the players counted.
+6. There are as many items of each kind as in the starting sets plus what was bought; no stack went over `maxStack`.
 
-Тест нарушения (`tests/integration/run.test.ts`) вносит в базу рубль «из воздуха» и проверяет, что проверка это замечает.
+The violation test (`tests/integration/run.test.ts`) adds a ruble "out of thin air" to the database and checks that the check notices it.
 
-## Результаты
+## Results
 
-Все числа ниже из одного запуска CI: [run 46727528981](https://github.com/ChevvyOkK/rp-loadtest/actions/runs/46727528981) (commit `fix: serve bcrypt in worker threads…`). Железо runner'а, из `results.json` этого запуска: GitHub-hosted `ubuntu-latest`, образ `ubuntu26 20261122.9.1`, **4 vCPU INTEL(R) XEON(R) PLATINUM 8573C, 15.6 GB RAM**, Node v20.20.2, MariaDB 11.4 / Redis 7.4 / RabbitMQ 4 как service containers с настройками по умолчанию. Все пять прогонов шли подряд на одной машине, поэтому сравнимы между собой. На другом запуске CI достаётся другое железо, и абсолютные числа будут иными. В других запусках CI попадались и процессоры AMD EPYC.
+All numbers below come from one CI run: [run 46727528981](https://github.com/ChevvyOkK/rp-loadtest/actions/runs/46727528981) (commit `fix: serve bcrypt in worker threads…`). Runner hardware, from this run's `results.json`: GitHub-hosted `ubuntu-latest`, image `ubuntu26 20261122.9.1`, **4 vCPUs INTEL(R) XEON(R) PLATINUM 8573C, 15.6 GB RAM**, Node v20.20.2, MariaDB 11.4 / Redis 7.4 / RabbitMQ 4 as service containers with default settings. All five runs went one after another on the same machine, so they are comparable with each other. Another CI run gets different hardware, and the absolute numbers will differ. AMD EPYC processors also showed up in other CI runs.
 
-### Smoke: 50 игроков, настройки сервера (bcrypt 10 в главном потоке, пул 10)
+### Smoke: 50 players, server settings (bcrypt 10 on the main thread, pool 10)
 
-5 с ramp-up, 20 с работы, seed 1. Ошибок 0, все инварианты выполнены.
+5 s ramp-up, 20 s of play, seed 1. Errors 0, all invariants hold.
 
-| операция                   | всего | отказов | ops/s | p50 мс | p95 мс | p99 мс | max мс |
-| -------------------------- | ----: | ------: | ----: | -----: | -----: | -----: | -----: |
-| transfer                   |   979 |       0 |  39.1 |    3.5 |    201 |    388 |    651 |
-| shop_buy                   |   774 |      52 |  30.9 |    3.9 |    271 |    553 |    641 |
-| history                    |   413 |       0 |  16.5 |    0.6 |   84.7 |    228 |    302 |
-| inventory_move             |   377 |     201 |  15.0 |    1.9 |   97.1 |    268 |    361 |
-| withdraw                   |   355 |       0 |  14.2 |    3.6 |    180 |    359 |    370 |
-| deposit                    |   347 |      59 |  13.8 |    3.2 |    180 |    328 |    374 |
-| inventory_give             |   313 |     161 |  12.5 |    2.1 |    109 |    283 |    370 |
-| report (RabbitMQ)          |   190 |       0 |   7.6 |    0.9 |    4.3 |   85.3 |    172 |
-| relogin                    |    69 |       0 |   2.8 |    103 |    513 |    924 |    923 |
-| login                      |    50 |       0 |   2.0 |    179 |    844 |    914 |    914 |
-| **gameplay** (без login)   |  3817 |     473 | 152.3 |    3.0 |    190 |    370 |    923 |
-| **steady** (после ramp-up) |  3536 |     455 | 176.2 |    2.8 |    133 |    338 |    923 |
+| operation                  | total | rejected | ops/s | p50 ms | p95 ms | p99 ms | max ms |
+| -------------------------- | ----: | -------: | ----: | -----: | -----: | -----: | -----: |
+| transfer                   |   979 |        0 |  39.1 |    3.5 |    201 |    388 |    651 |
+| shop_buy                   |   774 |       52 |  30.9 |    3.9 |    271 |    553 |    641 |
+| history                    |   413 |        0 |  16.5 |    0.6 |   84.7 |    228 |    302 |
+| inventory_move             |   377 |      201 |  15.0 |    1.9 |   97.1 |    268 |    361 |
+| withdraw                   |   355 |        0 |  14.2 |    3.6 |    180 |    359 |    370 |
+| deposit                    |   347 |       59 |  13.8 |    3.2 |    180 |    328 |    374 |
+| inventory_give             |   313 |      161 |  12.5 |    2.1 |    109 |    283 |    370 |
+| report (RabbitMQ)          |   190 |        0 |   7.6 |    0.9 |    4.3 |   85.3 |    172 |
+| relogin                    |    69 |        0 |   2.8 |    103 |    513 |    924 |    923 |
+| login                      |    50 |        0 |   2.0 |    179 |    844 |    914 |    914 |
+| **gameplay** (no login)    |  3817 |      473 | 152.3 |    3.0 |    190 |    370 |    923 |
+| **steady** (after ramp-up) |  3536 |      455 | 176.2 |    2.8 |    133 |    338 |    923 |
 
-Отказы это бизнес-правила: 201 + 161 пустых слота, 59 + 52 недостатка денег. Event-loop lag стенда в худшую секунду: p99 99.7 мс.
+The rejections are business rules: 201 + 161 empty slots, 59 + 52 not enough money. The harness event-loop lag in the worst second: p99 99.7 ms.
 
-### Узкое место: bcrypt в главном потоке
+### The bottleneck: bcrypt on the main thread
 
-Медиана 3 мс, а p95 190 мс: так не бывает у операции, которая просто ходит в базу. Подозрение пало на bcrypt: `bcryptjs` это чистый JS, и даже его асинхронный API делит процессорное время главного потока, на котором висят все игроки. Проверка тремя прогонами на той же машине, всё остальное одинаково (50 игроков, тот же сценарий и seed):
+A median of 3 ms and a p95 of 190 ms: that does not happen with an operation that just goes to the database. The suspicion fell on bcrypt: `bcryptjs` is pure JS, and even its asynchronous API shares the CPU time of the main thread, which all the players hang on. The check is three runs on the same machine, everything else identical (50 players, the same scenario and seed):
 
-| прогон                                | gameplay p50 | gameplay p95 | gameplay p99 | steady p95 | event-loop lag p99 (худший) | login p50 |
-| ------------------------------------- | -----------: | -----------: | -----------: | ---------: | --------------------------: | --------: |
-| bcrypt 10, главный поток (как в игре) |       3.0 мс |       190 мс |       370 мс |     133 мс |                     99.7 мс |    179 мс |
-| bcrypt 4, главный поток               |       2.3 мс |       5.6 мс |      14.4 мс |     4.6 мс |                     11.8 мс |    4.5 мс |
-| bcrypt 10, **worker-потоки (2)**      |       2.4 мс |       4.8 мс |      87.9 мс |     4.2 мс |                     12.6 мс |   86.7 мс |
+| run                                 | gameplay p50 | gameplay p95 | gameplay p99 | steady p95 | event-loop lag p99 (worst) | login p50 |
+| ----------------------------------- | -----------: | -----------: | -----------: | ---------: | -------------------------: | --------: |
+| bcrypt 10, main thread (as in game) |       3.0 ms |       190 ms |       370 ms |     133 ms |                    99.7 ms |    179 ms |
+| bcrypt 4, main thread               |       2.3 ms |       5.6 ms |      14.4 ms |     4.6 ms |                    11.8 ms |    4.5 ms |
+| bcrypt 10, **worker threads (2)**   |       2.4 ms |       4.8 ms |      87.9 ms |     4.2 ms |                    12.6 ms |   86.7 ms |
 
-Вывод по этим данным: при bcrypt 10 в главном потоке хвост задержек всех операций определяется входами и перезаходами, а не базой. Снижение стоимости bcrypt (но это снижает и стойкость к перебору) или перенос в worker-потоки убирает хвост. Перенос не меняет безопасность: тот же `bcryptjs`, те же 10 раундов. Остаточный p99 87.9 мс в варианте с воркерами это, по всей видимости, конкуренция воркеров за 4 vCPU с базой во время входов; отдельным прогоном это не проверялось.
+Conclusion from this data: with bcrypt 10 on the main thread, the latency tail of all operations is determined by logins and re-logins, not by the database. Lowering the bcrypt cost (which also lowers resistance to brute force) or moving it to worker threads removes the tail. The move does not change security: the same `bcryptjs`, the same 10 rounds. The residual p99 of 87.9 ms in the worker variant is most likely the workers competing with the database for 4 vCPUs during logins; this was not checked by a separate run.
 
-В стенде пул реализован в [`src/hasher.ts`](src/hasher.ts) и [`src/workers/bcrypt-worker.mjs`](src/workers/bcrypt-worker.mjs). В игровом репозитории пул добавлен отдельным [коммитом](https://github.com/ChevvyOkK/ragemp-rp-server/commit/3329b01). Приведённые цифры измерены на стенде. Проверка этого кода во встроенном Node в RAGE MP требует запуска игрового сервера.
+In the harness the pool is implemented in [`src/hasher.ts`](src/hasher.ts) and [`src/workers/bcrypt-worker.mjs`](src/workers/bcrypt-worker.mjs). In the game repository the pool was added in a separate [commit](https://github.com/ChevvyOkK/ragemp-rp-server/commit/3329b01). The numbers given were measured on the harness. Checking this code in the Node embedded in RAGE MP requires running the game server.
 
-Побочная находка при отладке: асинхронный API `bcryptjs` нарезает время между всеми ожидающими вызовами, поэтому очередь из 1000 входов завершается _одновременно в самом конце_ (в прогоне economy с асинхронными воркерами ни один из 1000 входов не завершился раньше 36-й секунды). В воркерах поэтому используется синхронный API, и входы идут по очереди.
+A side finding while debugging: the asynchronous API of `bcryptjs` slices time between all waiting calls, so a queue of 1000 logins finishes _all at once at the very end_ (in the economy run with asynchronous workers, none of the 1000 logins finished before the 36th second). So the workers use the synchronous API, and the logins go one by one.
 
-### Economy: 1000 игроков, влияние размера пула соединений
+### Economy: 1000 players, effect of the connection pool size
 
-30 с ramp-up, 60 с работы, bcrypt в воркерах (иначе вход 1000 игроков сам занял бы весь ramp-up). Ошибок 0, инварианты выполнены в обоих прогонах.
+30 s ramp-up, 60 s of play, bcrypt in workers (otherwise logging in 1000 players would take the whole ramp-up by itself). Errors 0, invariants hold in both runs.
 
-| пул MariaDB     | transfer ops/s | gameplay p50 | gameplay p95 | gameplay p99 | steady ops/s | login p50 / p95 |
+| MariaDB pool    | transfer ops/s | gameplay p50 | gameplay p95 | gameplay p99 | steady ops/s | login p50 / p95 |
 | --------------- | -------------: | -----------: | -----------: | -----------: | -----------: | --------------: |
-| 10 (как в игре) |          519.7 |      21.9 мс |       352 мс |       551 мс |         1636 |  7.6 с / 16.7 с |
-| 40              |          519.1 |      18.5 мс |       321 мс |       612 мс |         1631 |  8.4 с / 18.4 с |
+| 10 (as in game) |          519.7 |      21.9 ms |       352 ms |       551 ms |         1636 |  7.6 s / 16.7 s |
+| 40              |          519.1 |      18.5 ms |       321 ms |       612 ms |         1631 |  8.4 s / 18.4 s |
 
-Пул соединений **не** оказался узким местом: увеличение в 4 раза пропускную способность не изменило (519.7 против 519.1 transfer/s), а p99 стал чуть хуже. Что именно ограничивает пропускную способность на 1000 игроках, этим экспериментом не установлено: возможные кандидаты это CPU самой базы на 4 vCPU вместе с остальными службами и конкуренция за строки, но без метрик MariaDB это предположение. Вход 1000 игроков при двух воркерах занимает долго даже с ramp-up 30 секунд (login p95 16.7-18.4 с): ёмкость входов упирается в число воркеров и стоимость bcrypt.
+The connection pool was **not** the bottleneck: a 4x increase did not change throughput (519.7 against 519.1 transfer/s), and p99 got slightly worse. What exactly limits throughput at 1000 players is not established by this experiment: possible candidates are the CPU of the database itself on 4 vCPUs shared with the other services, and row contention, but without MariaDB metrics this is a guess. Logging in 1000 players with two workers takes long even with a 30-second ramp-up (login p95 16.7-18.4 s): login capacity is limited by the number of workers and the bcrypt cost.
 
-Полные консольные отчёты всех пяти прогонов лежат в артефакте `loadtest-reports` того же запуска CI, а пример HTML-отчёта (smoke) в [`docs/sample-report-smoke.html`](docs/sample-report-smoke.html).
+The full console reports of all five runs are in the `loadtest-reports` artifact of the same CI run, and an example HTML report (smoke) is in [`docs/sample-report-smoke.html`](docs/sample-report-smoke.html).
 
-## Тесты и CI
+## Tests and CI
 
-- 39 unit-тестов (парсер сценариев, ГСЧ, гистограммы и ramp-up, раннер, проверка инвариантов, отчёты, хэшеры, защита от запуска на «боевой» базе) и 2 интеграционных теста на настоящем стенде: все действия без ошибок + проверка, что нарушение инварианта обнаруживается.
-- GitHub Actions: `check` (lint, prettier, tsc, unit) и `load` на service containers MariaDB, Redis, RabbitMQ: интеграционные тесты, затем smoke на 50 игроков как ворота и четыре эксперимента ([`scripts/ci-load.sh`](scripts/ci-load.sh)). Отчёты выгружаются артефактом и в summary шага.
+- 39 unit tests (scenario parser, RNG, histograms and ramp-up, runner, invariant checks, reports, hashers, protection against running on a "production" database) and 2 integration tests on a real stand: all actions without errors + a check that an invariant violation is detected.
+- GitHub Actions: `check` (lint, prettier, tsc, unit) and `load` on MariaDB, Redis and RabbitMQ service containers: integration tests, then a 50-player smoke run as a gate and four experiments ([`scripts/ci-load.sh`](scripts/ci-load.sh)). Reports are uploaded as an artifact and to the step summary.
 
-## Ограничения
+## Limitations
 
-- Замкнутая модель нагрузки, см. выше. Нет режима с фиксированной интенсивностью.
-- Генератор и сервисы в одном процессе и на одной машине с базой: на больших числах игроков часть задержки приходит от самого стенда. Event-loop lag это показывает, но не устраняет.
-- Нет метрик самой MariaDB и брокера (CPU, блокировки, `SHOW ENGINE INNODB STATUS`), поэтому причины задержек в БД остаются предположениями.
-- Сеть не участвует: всё на localhost.
-- Один seed и одно железо на сценарий; повторных прогонов с доверительными интервалами нет. Разброс между запусками CI заметный (другой процессор).
-- Слой событий игры и anti-cheat не нагружаются.
-- Стенд использует Kysely 0.28.20, совместимый с Node 20. Игровой сервер использует Kysely 0.27.6 из-за встроенного Node 14. Замеры выше относятся к указанному коммиту и его lockfile.
+- A closed load model, see above. There is no fixed-rate mode.
+- The generator and the services are in one process and on one machine with the database: at large player counts part of the latency comes from the harness itself. Event-loop lag shows this but does not remove it.
+- There are no metrics of MariaDB or the broker themselves (CPU, locks, `SHOW ENGINE INNODB STATUS`), so the causes of database latency remain guesses.
+- The network is not involved: everything is on localhost.
+- One seed and one hardware per scenario; there are no repeated runs with confidence intervals. The spread between CI runs is noticeable (a different processor).
+- The game's event layer and anti-cheat are not loaded.
+- The harness uses Kysely 0.28.20, compatible with Node 20. The game server uses Kysely 0.27.6 because of the embedded Node 14. The measurements above refer to the stated commit and its lockfile.
 
-## Структура
+## Layout
 
 ```
-src/cli.ts          аргументы и код возврата
-src/run.ts          подготовка стенда, прогон, инварианты
-src/runner.ts       виртуальные игроки, ramp-up, think time
-src/world.ts        сервисы игры и действия сценариев
-src/scenario.ts     разбор и проверка YAML
-src/metrics.ts      HdrHistogram, таймлайн, ошибки
-src/invariants.ts   проверка денег и предметов по базе
-src/report/         консоль, HTML с графиками, пороги
-vendor/ragemp/      копия бэкенд-слоёв сервера
+src/cli.ts          arguments and exit code
+src/run.ts          stand setup, run, invariants
+src/runner.ts       virtual players, ramp-up, think time
+src/world.ts        game services and scenario actions
+src/scenario.ts     YAML parsing and validation
+src/metrics.ts      HdrHistogram, timeline, errors
+src/invariants.ts   money and item checks on the database
+src/report/         console, HTML with charts, thresholds
+vendor/ragemp/      copy of the server's backend layers
 ```
 
-Лицензия MIT.
+License: MIT.
