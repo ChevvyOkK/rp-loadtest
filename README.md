@@ -93,7 +93,7 @@ After a run, when all operations have finished, the database is checked for:
 5. The `shop_*` journal rows equal what the players counted.
 6. There are as many items of each kind as in the starting sets plus what was bought; no stack went over `maxStack`.
 
-The violation test (`tests/integration/run.test.ts`) adds a ruble "out of thin air" to the database and checks that the check notices it.
+The violation test (`tests/integration/run.test.ts`) credits money out of thin air directly in the database and checks that the invariant catches it.
 
 ## Results
 
